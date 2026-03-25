@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Recolector Galáctico: Desafío Numérico</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Lexend:wght@400;700;900&display=swap');
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #020617;
+            font-family: 'Lexend', sans-serif;
+            touch-action: none;
+            user-select: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        canvas {
+            border: 4px solid #1e293b;
+            border-radius: 24px;
+            background: radial-gradient(circle at center, #1e1b4b 0%, #020617 100%);
+            max-width: 95vw;
+            max-height: 85vh;
+            cursor: none;
+        }
+
+        .mission-panel {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.9);
+            border: 2px solid #22d3ee;
+            padding: 10px 30px;
+            border-radius: 50px;
+            color: white;
+            text-align: center;
+            box-shadow: 0 0 20px rgba(34, 211, 238, 0.3);
+            z-index: 10;
+        }
+
+        .stats-panel {
+            position: absolute;
+            bottom: 20px;
+            width: 90%;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+
+        .stat-card {
+            background: rgba(30, 41, 59, 0.8);
+            padding: 10px 20px;
+            border-radius: 15px;
+            color: #94a3b8;
+            font-weight: bold;
+        }
+
+        #screens > div {
+            background: rgba(2, 6, 23, 0.98);
+            backdrop-filter: blur(8px);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Panel de Misión Didáctica -->
+        <div id="mission-ui" class="mission-panel hidden">
+            <p class="text-xs uppercase tracking-widest text-cyan-400 font-bold">Misión Actual</p>
+            <h2 id="current-rule" class="text-2xl font-black">¡ATRAPA NÚMEROS PARES!</h2>
+        </div>
+
+        <!-- Estadísticas -->
+        <div class="stats-panel">
+            <div class="stat-card">PUNTOS: <span id="score-text" class="text-white">0</span></div>
+            <div class="stat-card">VIDAS: <span id="lives-text" class="text-rose-500">❤️❤️❤️</span></div>
+        </div>
+
+        <!-- Pantallas -->
+        <div id="screens">
+            <div id="start-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center text-center p-6">
+                <h1 class="text-6xl font-black text-white mb-4 italic">SPACE<span class="text-cyan-400">MATH</span></h1>
+                <p class="text-xl text-slate-400 mb-12 max-w-md">Mueve tu nave y atrapa solo los números que cumplan la regla de la misión.</p>
+                <button onclick="startGame()" class="bg-cyan-500 text-slate-950 font-black text-2xl px-12 py-5 rounded-full hover:scale-110 transition-transform shadow-[0_0_30px_rgba(34,211,238,0.5)]">
+                    COMENZAR AVENTURA
+                </button>
+            </div>
+
+            <div id="game-over" class="fixed inset-0 z-50 flex flex-col items-center justify-center text-center p-6 hidden">
+                <h2 class="text-6xl font-black text-rose-500 mb-4 italic">MISIÓN FALLIDA</h2>
+                <p class="text-2xl text-white mb-8">Has perdido la conexión con la base.</p>
+                <div class="bg-slate-800 p-8 rounded-3xl mb-12">
+                    <p class="text-slate-400 uppercase text-sm mb-2">Puntuación Final</p>
+                    <p id="final-score" class="text-6xl font-black text-white">0</p>
+                </div>
+                <button onclick="startGame()" class="border-2 border-white text-white font-bold text-2xl px-12 py-5 rounded-full hover:bg-white hover:text-slate-950 transition-all">
+                    INTENTAR DE NUEVO
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreText = document.getElementById('score-text');
+        const livesText = document.getElementById('lives-text');
+        const ruleText = document.getElementById('current-rule');
+        const missionUI = document.getElementById('mission-ui');
+
+        canvas.width = 800;
+        canvas.height = 600;
+
+        let gameActive = false;
+        let score = 0;
+        let lives = 3;
+        let items = [];
+        let stars = [];
+        let gameSpeed = 2;
+        let currentRule = null;
+
+        const rules = [
+            { text: "¡ATRAPA NÚMEROS PARES!", check: (n) => n % 2 === 0 },
+            { text: "¡ATRAPA NÚMEROS IMPARES!", check: (n) => n % 2 !== 0 },
+            { text: "¡ATRAPA MÚLTIPLOS DE 5!", check: (n) => n % 5 === 0 },
+            { text: "¡SOLO MAYORES QUE 10!", check: (n) => n > 10 },
+            { text: "¡SOLO MENORES QUE 15!", check: (n) => n < 15 }
+        ];
+
+        const player = {
+            x: 400,
+            y: 500,
+            w: 60,
+            h: 40,
+            targetX: 400
+        };
+
+        // Estrellas de fondo
+        for(let i=0; i<80; i++) {
+            stars.push({ x: Math.random()*canvas.width, y: Math.random()*canvas.height, s: Math.random()*2 });
+        }
+
+        // Control de movimiento (Mouse y Touch)
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            player.targetX = (e.clientX - rect.left) * (canvas.width / rect.width);
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            player.targetX = (e.touches[0].clientX - rect.left) * (canvas.width / rect.width);
+        }, { passive: false });
+
+        function changeRule() {
+            currentRule = rules[Math.floor(Math.random() * rules.length)];
+            ruleText.innerText = currentRule.text;
+            // Efecto visual de cambio de regla
+            ruleText.style.color = "#fbbf24";
+            setTimeout(() => ruleText.style.color = "white", 500);
+        }
+
+        function spawnItem() {
+            if(!gameActive) return;
+            const val = Math.floor(Math.random() * 30) + 1;
+            items.push({
+                x: 50 + Math.random() * (canvas.width - 100),
+                y: -50,
+                val: val,
+                color: `hsl(${Math.random() * 360}, 70%, 60%)`
+            });
+            
+            setTimeout(spawnItem, Math.max(800, 2000 - (score * 10)));
+        }
+
+        function startGame() {
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('game-over').classList.add('hidden');
+            missionUI.classList.remove('hidden');
+            gameActive = true;
+            score = 0;
+            lives = 3;
+            gameSpeed = 2.5;
+            items = [];
+            scoreText.innerText = "0";
+            livesText.innerText = "❤️❤️❤️";
+            changeRule();
+            spawnItem();
+            update();
+        }
+
+        function update() {
+            if(!gameActive) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Fondo espacial
+            ctx.fillStyle = "white";
+            stars.forEach(s => {
+                s.y += 0.5;
+                if(s.y > canvas.height) s.y = 0;
+                ctx.fillRect(s.x, s.y, s.s, s.s);
+            });
+
+            // Suavizar movimiento de la nave
+            player.x += (player.targetX - player.x) * 0.15;
+            // Limitar bordes
+            if(player.x < 30) player.x = 30;
+            if(player.x > canvas.width - 30) player.x = canvas.width - 30;
+
+            // Dibujar Nave
+            ctx.save();
+            ctx.translate(player.x, player.y);
+            // Cuerpo
+            ctx.fillStyle = "#22d3ee";
+            ctx.beginPath();
+            ctx.moveTo(0, -20);
+            ctx.lineTo(30, 20);
+            ctx.lineTo(-30, 20);
+            ctx.closePath();
+            ctx.fill();
+            // Cabina
+            ctx.fillStyle = "white";
+            ctx.beginPath();
+            ctx.arc(0, 5, 8, 0, Math.PI*2);
+            ctx.fill();
+            // Motores (fuego)
+            ctx.fillStyle = "#fbbf24";
+            ctx.fillRect(-15, 20, 10, 5 + Math.random()*10);
+            ctx.fillRect(5, 20, 10, 5 + Math.random()*10);
+            ctx.restore();
+
+            // Items (Números)
+            for(let i = items.length - 1; i >= 0; i--) {
+                const it = items[i];
+                it.y += gameSpeed;
+
+                // Dibujar burbuja de número
+                ctx.beginPath();
+                ctx.arc(it.x, it.y, 25, 0, Math.PI*2);
+                ctx.fillStyle = it.color;
+                ctx.globalAlpha = 0.3;
+                ctx.fill();
+                ctx.globalAlpha = 1;
+                ctx.strokeStyle = it.color;
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                ctx.fillStyle = "white";
+                ctx.font = "bold 20px Lexend";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(it.val, it.x, it.y);
+
+                // Colisión con la nave
+                const dist = Math.hypot(player.x - it.x, player.y - it.y);
+                if(dist < 45) {
+                    if(currentRule.check(it.val)) {
+                        score += 10;
+                        scoreText.innerText = score;
+                        // Cada 50 puntos cambiamos la regla para que sea didáctico
+                        if(score % 50 === 0) changeRule();
+                        gameSpeed += 0.05;
+                    } else {
+                        loseLife();
+                    }
+                    items.splice(i, 1);
+                    continue;
+                }
+
+                // Si sale de pantalla y era correcto, perdemos vida (opcional, para obligar a jugar)
+                if(it.y > canvas.height + 30) {
+                    if(currentRule.check(it.val)) {
+                        // Opcional: penalizar por dejar pasar uno correcto
+                    }
+                    items.splice(i, 1);
+                }
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        function loseLife() {
+            lives--;
+            livesText.innerText = "❤️".repeat(lives);
+            // Efecto de daño
+            canvas.style.borderColor = "#f43f5e";
+            setTimeout(() => canvas.style.borderColor = "#1e293b", 300);
+
+            if(lives <= 0) {
+                gameActive = false;
+                document.getElementById('game-over').classList.remove('hidden');
+                document.getElementById('final-score').innerText = score;
+                missionUI.classList.add('hidden');
+            }
+        }
+    </script>
+</body>
+</html>
